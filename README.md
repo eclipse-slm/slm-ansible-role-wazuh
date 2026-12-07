@@ -23,7 +23,7 @@ Install the declared dependencies with:
 ansible-galaxy install -r requirements.yml
 ```
 
-Backend hosts require Docker Engine and the Docker Compose v2 plugin. The agent installation currently targets Debian-based hosts with `apt`, `systemd`, and `deb822_repository` support.
+Backend hosts require Docker Engine and the Docker Compose v2 plugin. The agent installation currently targets Debian-based hosts with `apt` and `systemd`; it installs `python3-debian`, which `deb822_repository` needs on the target, before adding the Wazuh repository.
 
 ## Role Variables
 
