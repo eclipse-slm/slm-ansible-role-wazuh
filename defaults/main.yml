@@ -21,7 +21,6 @@ fabos_wazuh_default_backend_compose_url: "https://raw.githubusercontent.com/wazu
 fabos_wazuh_default_compose_files:
   - generate-indexer-certs.yml
   - docker-compose.yml
-fabos_wazuh_default_dashboard_base_url: ""
 fabos_wazuh_default_dashboard_tls_enabled: false
 fabos_wazuh_default_dashboard_base_url: "" #"/wazuh/dashboard"
 

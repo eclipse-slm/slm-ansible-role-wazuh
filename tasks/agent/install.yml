@@ -18,6 +18,14 @@
     state: present
     update_cache: true
 
+# deb822_repository needs the python3-debian library on the target (not part of a minimal install).
+# The agent installation is apt-only, so without gathered facts the package is installed as well.
+- name: WAZUH AGENT | Install python3-debian for deb822_repository
+  ansible.builtin.apt:
+    name: python3-debian
+    state: present
+  when: ansible_facts['os_family'] | default('Debian') == 'Debian'
+
 - name: WAZUH AGENT | Add Wazuh APT repository and manage its key natively
   ansible.builtin.deb822_repository:
     name: wazuh
