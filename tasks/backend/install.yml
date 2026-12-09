@@ -26,6 +26,10 @@
     dest: "{{ fabos_wazuh_default_wazuh_download_dir }}"
     version: "{{ fabos_wazuh_final_version }}"
   register: cloned_repo
+  # DNS and GitHub access can drop out for a moment: retry before giving up
+  until: cloned_repo is succeeded
+  retries: 5
+  delay: 15
   ignore_errors: true
 
 - name: WAZUH BACKEND | Ensure docker-compose and config directories exist
