@@ -10,13 +10,29 @@
 # fabos_wazuh_agent_labels: # default: {}
 #   label_key: label_value
 
+# A failing `apt update` (e.g. a third-party repository on the host with a missing GPG key) must not abort the
+# installation: the lists of the working repositories are updated anyway. A package that is really not installable
+# still fails in the install task below.
+- name: WAZUH AGENT | Update the apt cache (tolerant)
+  ansible.builtin.apt:
+    update_cache: true
+  register: fabos_wazuh_agent_apt_update_before
+  ignore_errors: true
+
+- name: WAZUH AGENT | Warn about a failed apt cache update
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: apt update failed, continuing with the package lists that are available
+      ({{ fabos_wazuh_agent_apt_update_before.msg | default('no message') }}).
+      Check the repositories configured on the host.
+  when: fabos_wazuh_agent_apt_update_before is failed
+
 - name: WAZUH AGENT | Install required packages for Wazuh repository
   ansible.builtin.apt:
     name:
       - gnupg
       - apt-transport-https
     state: present
-    update_cache: true
 
 # deb822_repository needs the python3-debian library on the target (not part of a minimal install).
 # The agent installation is apt-only, so without gathered facts the package is installed as well.
@@ -36,11 +52,24 @@
     signed_by: https://packages.wazuh.com/key/GPG-KEY-WAZUH
     state: present
 
+- name: WAZUH AGENT | Update the apt cache for the Wazuh repository (tolerant)
+  ansible.builtin.apt:
+    update_cache: true
+  register: fabos_wazuh_agent_apt_update_after
+  ignore_errors: true
+
+- name: WAZUH AGENT | Warn about a failed apt cache update
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: apt update failed, continuing with the package lists that are available
+      ({{ fabos_wazuh_agent_apt_update_after.msg | default('no message') }}).
+      The installation fails below if the Wazuh repository could not be read.
+  when: fabos_wazuh_agent_apt_update_after is failed
+
 - name: WAZUH AGENT | Install Wazuh agent
   ansible.builtin.apt:
     name: wazuh-agent
     state: present
-    update_cache: true
   environment:
     WAZUH_MANAGER: "{{ fabos_wazuh_manager_ip }}"
     WAZUH_MANAGER_PORT: "{{ fabos_wazuh_manager_port | default(1514) }}"
