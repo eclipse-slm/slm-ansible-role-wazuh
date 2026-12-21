@@ -1,0 +1,116 @@
+---
+# Checks that the agent is in the agent list of the manager and registers it again if it is not.
+# Background: authd hands out a key (client.keys of the agent) and then writes the agent into wazuh-db. With many agents
+# registering in the same second (parallel capability jobs) the entry in wazuh-db can be missing: the agent reports
+# "connected" locally, the manager shows it as unknown and logs "error assigning the groups to agent".
+# Included repeatedly by itself (one pass per attempt); __fabos_wazuh_registration_attempt counts the attempts.
+#
+# Inputs: fabos_wazuh_manager_ip, fabos_wazuh_manager_api_username, fabos_wazuh_manager_api_password.
+# The API calls run on the controller (delegate_to localhost), the manager API must be reachable from there.
+
+- name: WAZUH AGENT | Set registration attempt
+  ansible.builtin.set_fact:
+    __fabos_wazuh_registration_attempt: "{{ (__fabos_wazuh_registration_attempt | default(0) | int) + 1 }}"
+
+- name: WAZUH AGENT | Read ID and name of the agent from the key file
+  ansible.builtin.command: awk 'NR==1 {print $1, $2}' {{ fabos_wazuh_default_agent_config_dir }}/client.keys
+  register: __fabos_wazuh_agent_key
+  changed_when: false
+  # The agent registers itself while it starts: wait until the key file is filled
+  until: __fabos_wazuh_agent_key.stdout | trim | length > 0
+  retries: 12
+  delay: 5
+
+- name: WAZUH AGENT | Set ID and name of the agent
+  ansible.builtin.set_fact:
+    __fabos_wazuh_agent_id: "{{ __fabos_wazuh_agent_key.stdout.split()[0] }}"
+    __fabos_wazuh_agent_name: "{{ __fabos_wazuh_agent_key.stdout.split()[1] }}"
+
+- name: WAZUH AGENT | Get access token of the manager API
+  ansible.builtin.uri:
+    url: "https://{{ fabos_wazuh_manager_ip }}:{{ fabos_wazuh_manager_api_port }}/security/user/authenticate?raw=true"
+    method: POST
+    user: "{{ fabos_wazuh_manager_api_username }}"
+    password: "{{ fabos_wazuh_manager_api_password }}"
+    force_basic_auth: true
+    validate_certs: false
+    return_content: true
+  register: __fabos_wazuh_api_token
+  delegate_to: localhost
+  become: false
+  no_log: true
+
+- name: "WAZUH AGENT | Look for agent {{ __fabos_wazuh_agent_id }} in the agent list of the manager"
+  ansible.builtin.uri:
+    url: >-
+      https://{{ fabos_wazuh_manager_ip }}:{{ fabos_wazuh_manager_api_port }}/agents?agents_list={{
+      __fabos_wazuh_agent_id }}&select=id,name,status
+    method: GET
+    headers:
+      Authorization: "Bearer {{ __fabos_wazuh_api_token.content | trim }}"
+    validate_certs: false
+    return_content: true
+  register: __fabos_wazuh_registered_agent
+  delegate_to: localhost
+  become: false
+  no_log: true
+  changed_when: false
+  until:
+    - __fabos_wazuh_registered_agent.status | default(-1) == 200
+    - __fabos_wazuh_registered_agent.json.data.affected_items | default([]) | selectattr('name', 'equalto', __fabos_wazuh_agent_name) | list | length > 0
+  retries: "{{ fabos_wazuh_agent_registration_check_retries }}"
+  delay: "{{ fabos_wazuh_agent_registration_check_delay }}"
+  # Exhausted retries are the case handled below; an unreachable API (status -1) is an error and is checked right after
+  ignore_errors: true
+
+- name: WAZUH AGENT | Assert that the manager API answered
+  ansible.builtin.assert:
+    that:
+      - __fabos_wazuh_registered_agent.status | default(-1) == 200
+    fail_msg: >-
+      The Wazuh manager API at {{ fabos_wazuh_manager_ip }}:{{ fabos_wazuh_manager_api_port }} did not answer the agent
+      query (status {{ __fabos_wazuh_registered_agent.status | default('none') }}); the registration of the agent cannot be checked.
+    quiet: true
+
+- name: WAZUH AGENT | Evaluate the registration
+  ansible.builtin.set_fact:
+    __fabos_wazuh_agent_registered: >-
+      {{ __fabos_wazuh_registered_agent.json.data.affected_items | default([])
+      | selectattr('name', 'equalto', __fabos_wazuh_agent_name) | list | length > 0 }}
+
+- name: WAZUH AGENT | Report the registration
+  ansible.builtin.debug:
+    msg: >-
+      Agent {{ __fabos_wazuh_agent_name }} (ID {{ __fabos_wazuh_agent_id }}) is registered at the manager
+      (attempt {{ __fabos_wazuh_registration_attempt }}).
+  when: __fabos_wazuh_agent_registered | bool
+
+- name: WAZUH AGENT | Fail if the agent could not be registered
+  ansible.builtin.fail:
+    msg: >-
+      Agent {{ __fabos_wazuh_agent_name }} (ID {{ __fabos_wazuh_agent_id }}) is not in the agent list of the manager
+      {{ fabos_wazuh_manager_ip }} after {{ __fabos_wazuh_registration_attempt }} registration attempts.
+  when:
+    - not (__fabos_wazuh_agent_registered | bool)
+    - (__fabos_wazuh_registration_attempt | int) >= (fabos_wazuh_agent_registration_attempts | int)
+
+- name: WAZUH AGENT | Register the agent again
+  when: not (__fabos_wazuh_agent_registered | bool)
+  block:
+    - name: WAZUH AGENT | Stop Wazuh agent service
+      ansible.builtin.systemd:
+        name: wazuh-agent
+        state: stopped
+
+    # An empty key file makes the agent request a new key at the start; authd replaces the key of the same agent name
+    - name: WAZUH AGENT | Clear the key file of the agent
+      ansible.builtin.command: truncate -s 0 {{ fabos_wazuh_default_agent_config_dir }}/client.keys
+      changed_when: true
+
+    - name: WAZUH AGENT | Start Wazuh agent service
+      ansible.builtin.systemd:
+        name: wazuh-agent
+        state: started
+
+    - name: WAZUH AGENT | Check the registration again
+      ansible.builtin.include_tasks: verify_registration.yml
