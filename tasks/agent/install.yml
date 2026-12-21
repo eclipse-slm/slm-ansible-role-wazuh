@@ -9,6 +9,9 @@
 # fabos_wazuh_manager_port: This must match the associated listening port configured on the Wazuh manager. (default: 1514)
 # fabos_wazuh_agent_labels: # default: {}
 #   label_key: label_value
+# fabos_wazuh_manager_api_username / fabos_wazuh_manager_api_password: user of the Wazuh manager API (port
+#   fabos_wazuh_manager_api_port, default 55000). If set, the role checks after the start that the agent is registered at
+#   the manager and registers it again if not (see verify_registration.yml). Without them the check is skipped.
 
 # A failing `apt update` (e.g. a third-party repository on the host with a missing GPG key) must not abort the
 # installation: the lists of the working repositories are updated anyway. A package that is really not installable
@@ -83,6 +86,16 @@
     name: wazuh-agent
     state: started
     enabled: true
+
+- name: WAZUH AGENT | Reset the registration attempts
+  ansible.builtin.set_fact:
+    __fabos_wazuh_registration_attempt: 0
+
+- name: WAZUH AGENT | Verify the registration at the manager
+  when:
+    - (fabos_wazuh_manager_api_username | default('') | length > 0)
+    - (fabos_wazuh_manager_api_password | default('') | length > 0)
+  ansible.builtin.include_tasks: verify_registration.yml
 
 - name: WAZUH AGENT | Configure agent labels
   when:

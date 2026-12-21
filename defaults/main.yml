@@ -52,3 +52,12 @@ fabos_wazuh_backend_indexer_url: >-
 
 ## AGENT:
 fabos_wazuh_default_agent_config_dir: "/var/ossec/etc"
+
+# Registration check (optional): after the start of the agent the role asks the manager API whether the agent arrived
+# in the agent list of the manager. It runs only if fabos_wazuh_manager_api_username and _password are set.
+# If the agent is missing (authd handed out a key, but wazuh-db has no entry; seen with many agents registering in the
+# same second), the key file of the agent is cleared and the agent registers itself again.
+fabos_wazuh_manager_api_port: 55000
+fabos_wazuh_agent_registration_attempts: 3
+fabos_wazuh_agent_registration_check_retries: 6
+fabos_wazuh_agent_registration_check_delay: 5
