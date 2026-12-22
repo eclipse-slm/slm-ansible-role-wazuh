@@ -6,7 +6,9 @@
 # Included repeatedly by itself (one pass per attempt); __fabos_wazuh_registration_attempt counts the attempts.
 #
 # Inputs: fabos_wazuh_manager_ip, fabos_wazuh_manager_api_username, fabos_wazuh_manager_api_password.
-# The API calls run on the controller (delegate_to localhost), the manager API must be reachable from there.
+# The API calls run on the controller (delegate_to localhost). If the manager API cannot be reached from there or does
+# not accept the user, the check is skipped with a warning: the agent is installed, only its registration is not checked.
+# The role fails only if the API answers and the agent is still missing after all registration attempts.
 
 - name: WAZUH AGENT | Set registration attempt
   ansible.builtin.set_fact:
@@ -39,8 +41,10 @@
   delegate_to: localhost
   become: false
   no_log: true
+  # An unreachable API is handled below (warning, no check)
+  ignore_errors: true
 
-- name: "WAZUH AGENT | Look for agent {{ __fabos_wazuh_agent_id }} in the agent list of the manager"
+- name: WAZUH AGENT | Look for agent {{ __fabos_wazuh_agent_id }} in the agent list of the manager
   ansible.builtin.uri:
     url: >-
       https://{{ fabos_wazuh_manager_ip }}:{{ fabos_wazuh_manager_api_port }}/agents?agents_list={{
@@ -60,30 +64,40 @@
     - __fabos_wazuh_registered_agent.json.data.affected_items | default([]) | selectattr('name', 'equalto', __fabos_wazuh_agent_name) | list | length > 0
   retries: "{{ fabos_wazuh_agent_registration_check_retries }}"
   delay: "{{ fabos_wazuh_agent_registration_check_delay }}"
-  # Exhausted retries are the case handled below; an unreachable API (status -1) is an error and is checked right after
+  # Exhausted retries are the case handled below; an unreachable API (status -1) only gives a warning
   ignore_errors: true
+  when: __fabos_wazuh_api_token.status | default(-1) == 200
 
-- name: WAZUH AGENT | Assert that the manager API answered
-  ansible.builtin.assert:
-    that:
-      - __fabos_wazuh_registered_agent.status | default(-1) == 200
-    fail_msg: >-
-      The Wazuh manager API at {{ fabos_wazuh_manager_ip }}:{{ fabos_wazuh_manager_api_port }} did not answer the agent
-      query (status {{ __fabos_wazuh_registered_agent.status | default('none') }}); the registration of the agent cannot be checked.
-    quiet: true
+- name: WAZUH AGENT | Set whether the manager API answered
+  ansible.builtin.set_fact:
+    __fabos_wazuh_api_answered: >-
+      {{ __fabos_wazuh_api_token.status | default(-1) == 200
+         and __fabos_wazuh_registered_agent.status | default(-1) == 200 }}
+
+- name: WAZUH AGENT | Warn that the registration cannot be checked
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: the Wazuh manager API at {{ fabos_wazuh_manager_ip }}:{{ fabos_wazuh_manager_api_port }} is not reachable
+      from the controller or did not answer (token status {{ __fabos_wazuh_api_token.status | default('none') }},
+      agent query status {{ __fabos_wazuh_registered_agent.status | default('none') }}); the registration of agent
+      {{ __fabos_wazuh_agent_name }} (ID {{ __fabos_wazuh_agent_id }}) is not checked.
+  when: not (__fabos_wazuh_api_answered | bool)
 
 - name: WAZUH AGENT | Evaluate the registration
   ansible.builtin.set_fact:
     __fabos_wazuh_agent_registered: >-
-      {{ __fabos_wazuh_registered_agent.json.data.affected_items | default([])
-      | selectattr('name', 'equalto', __fabos_wazuh_agent_name) | list | length > 0 }}
+      {{ (not (__fabos_wazuh_api_answered | bool))
+         or (__fabos_wazuh_registered_agent.json.data.affected_items | default([])
+             | selectattr('name', 'equalto', __fabos_wazuh_agent_name) | list | length > 0) }}
 
 - name: WAZUH AGENT | Report the registration
   ansible.builtin.debug:
     msg: >-
       Agent {{ __fabos_wazuh_agent_name }} (ID {{ __fabos_wazuh_agent_id }}) is registered at the manager
       (attempt {{ __fabos_wazuh_registration_attempt }}).
-  when: __fabos_wazuh_agent_registered | bool
+  when:
+    - __fabos_wazuh_api_answered | bool
+    - __fabos_wazuh_agent_registered | bool
 
 - name: WAZUH AGENT | Fail if the agent could not be registered
   ansible.builtin.fail:
