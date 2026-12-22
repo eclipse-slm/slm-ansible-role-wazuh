@@ -43,7 +43,7 @@ The role fails early if either variable contains an unsupported value.
 | `fabos_wazuh_manager_ip` | No default | Wazuh manager address. Required when installing an agent. |
 | `fabos_wazuh_manager_port` | `1514` | Manager listening port passed to the agent package installer. |
 | `fabos_wazuh_agent_labels` | `{}` | Mapping of label keys to values written to `ossec.conf`. |
-| `fabos_wazuh_manager_api_username` / `fabos_wazuh_manager_api_password` | unset | User of the Wazuh manager API. If both are set, the role checks after the start that the agent is in the agent list of the manager and registers it again if not (clears `client.keys`, restarts the agent). Without them the check is skipped. |
+| `fabos_wazuh_manager_api_username` / `fabos_wazuh_manager_api_password` | unset | User of the Wazuh manager API. If both are set, the role checks after the start that the agent is in the agent list of the manager and registers it again if not (clears `client.keys`, restarts the agent). Without them the check is skipped. The API is called from the controller; if it is not reachable from there or does not accept the user, the role only warns and skips the check. |
 | `fabos_wazuh_manager_api_port` | `55000` | Port of the manager API (queried from the controller). |
 | `fabos_wazuh_agent_registration_attempts` | `3` | Number of registration attempts before the role fails. |
 | `fabos_wazuh_agent_registration_check_retries` / `_delay` | `6` / `5` | Retries and delay (seconds) of the agent list query per attempt. |
