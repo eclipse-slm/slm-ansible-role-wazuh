@@ -9,6 +9,11 @@ fabos_wazuh_default_service_state_types:
   - absent
 fabos_wazuh_default_version: v4.14.6
 
+## AGENT:
+# Version of the agent package. Wazuh does not support agents that are newer than the manager, so the agent follows
+# the manager version (fabos_wazuh_agent_version overrides it, e.g. "4.14.6"; package revision -1 is added).
+fabos_wazuh_default_agent_version: "{{ (fabos_wazuh_backend_version | default(fabos_wazuh_default_version)) | regex_replace('^v', '') }}"
+
 
 ## BACKEND:
 fabos_wazuh_default_wazuh_docker_git_url: "https://github.com/wazuh/wazuh-docker.git"

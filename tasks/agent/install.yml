@@ -69,10 +69,12 @@
       The installation fails below if the Wazuh repository could not be read.
   when: fabos_wazuh_agent_apt_update_after is failed
 
-- name: WAZUH AGENT | Install Wazuh agent
+- name: WAZUH AGENT | Install Wazuh agent (version of the manager)
   ansible.builtin.apt:
-    name: wazuh-agent
+    name: "wazuh-agent={{ fabos_wazuh_agent_version | default(fabos_wazuh_default_agent_version) }}-1"
     state: present
+    # an agent newer than the manager (e.g. from an earlier installation) is replaced by the manager's version
+    allow_downgrade: true
   environment:
     WAZUH_MANAGER: "{{ fabos_wazuh_manager_ip }}"
     WAZUH_MANAGER_PORT: "{{ fabos_wazuh_manager_port | default(1514) }}"
