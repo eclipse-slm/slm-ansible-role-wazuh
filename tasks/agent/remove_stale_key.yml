@@ -1,0 +1,72 @@
+---
+# Removes the key of an earlier installation before the agent starts.
+# Background: after a fresh installation of the platform the device may still have the agent and its key file
+# (client.keys) from the earlier manager. The new manager rejects that key ("Invalid ID"); the agent only requests a new
+# key after a while, and a second registration of the same name is refused by authd for an hour ("Duplicate agent
+# name"). If the manager API does not know the ID and name of the key file, the key file is cleared before the agent
+# starts, so the agent registers once and at once.
+# Inputs as verify_registration.yml. Without an answer of the manager API nothing is changed.
+
+- name: WAZUH AGENT | Read the key file of an earlier installation
+  ansible.builtin.command: awk 'NR==1 {print $1, $2}' {{ fabos_wazuh_default_agent_config_dir }}/client.keys
+  register: __fabos_wazuh_old_key
+  changed_when: false
+  failed_when: false
+
+- name: WAZUH AGENT | Check the key of an earlier installation at the manager
+  when: (__fabos_wazuh_old_key.stdout | default('')).split() | length >= 2
+  block:
+    - name: WAZUH AGENT | Get access token of the manager API (earlier key)
+      ansible.builtin.uri:
+        url: "https://{{ fabos_wazuh_manager_ip }}:{{ fabos_wazuh_manager_api_port }}/security/user/authenticate?raw=true"
+        method: POST
+        user: "{{ fabos_wazuh_manager_api_username }}"
+        password: "{{ fabos_wazuh_manager_api_password }}"
+        force_basic_auth: true
+        validate_certs: false
+        return_content: true
+      register: __fabos_wazuh_old_key_token
+      delegate_to: localhost
+      become: false
+      no_log: true
+      ignore_errors: true
+
+    - name: WAZUH AGENT | Look for the agent of the earlier key at the manager
+      ansible.builtin.uri:
+        url: >-
+          https://{{ fabos_wazuh_manager_ip }}:{{ fabos_wazuh_manager_api_port }}/agents?agents_list={{
+          __fabos_wazuh_old_key.stdout.split()[0] }}&select=id,name
+        method: GET
+        headers:
+          Authorization: "Bearer {{ __fabos_wazuh_old_key_token.content | trim }}"
+        validate_certs: false
+        return_content: true
+      register: __fabos_wazuh_old_key_agent
+      delegate_to: localhost
+      become: false
+      no_log: true
+      changed_when: false
+      ignore_errors: true
+      when: __fabos_wazuh_old_key_token.status | default(-1) == 200
+
+    - name: WAZUH AGENT | Remove the key of an earlier installation
+      when:
+        - __fabos_wazuh_old_key_agent.status | default(-1) == 200
+        - __fabos_wazuh_old_key_agent.json.data.affected_items | default([])
+          | selectattr('name', 'equalto', __fabos_wazuh_old_key.stdout.split()[1]) | list | length == 0
+      block:
+        - name: WAZUH AGENT | Stop Wazuh agent service (earlier key)
+          ansible.builtin.systemd:
+            name: wazuh-agent
+            state: stopped
+
+        - name: WAZUH AGENT | Clear the key file of an earlier installation
+          ansible.builtin.command: truncate -s 0 {{ fabos_wazuh_default_agent_config_dir }}/client.keys
+          changed_when: true
+
+        - name: WAZUH AGENT | Report the removed key
+          ansible.builtin.debug:
+            msg: >-
+              The manager does not know agent {{ __fabos_wazuh_old_key.stdout.split()[1] }} (ID
+              {{ __fabos_wazuh_old_key.stdout.split()[0] }}) of an earlier installation: its key was removed, the agent
+              registers again.
