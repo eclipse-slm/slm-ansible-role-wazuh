@@ -5,7 +5,7 @@ An Ansible role for installing and removing Wazuh backends and agents.
 The role supports two service types:
 
 - `backend`: deploys the Wazuh single-node Docker Compose stack.
-- `agent`: installs the Wazuh agent package from the Wazuh APT repository.
+- `agent`: installs the Wazuh agent package from the Wazuh APT repository, in the version of the manager (`fabos_wazuh_agent_version`, default: the version of `fabos_wazuh_backend_version` / `fabos_wazuh_default_version` without `v`; a newer agent is downgraded). Wazuh does not support agents that are newer than the manager.
 
 The service type and desired state are required on every invocation.
 
