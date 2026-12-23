@@ -83,6 +83,12 @@
   ansible.builtin.systemd:
     daemon_reload: true
 
+- name: WAZUH AGENT | Remove the key of an earlier installation
+  when:
+    - (fabos_wazuh_manager_api_username | default('') | length > 0)
+    - (fabos_wazuh_manager_api_password | default('') | length > 0)
+  ansible.builtin.include_tasks: remove_stale_key.yml
+
 - name: WAZUH AGENT | Start Wazuh agent service
   ansible.builtin.systemd:
     name: wazuh-agent
